@@ -1228,181 +1228,264 @@ const App: React.FC = () => {
 
       {/* Main Top Navigation */}
       <header className="border-b border-sky-900/10 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl sticky top-0 z-50 transition-colors duration-300">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center space-x-3.5">
-            <div className="w-10 h-10 rounded-xl overflow-hidden shadow-md border border-sky-900/10 dark:border-white/15 relative group bg-[#eaf6f9] shrink-0">
-              <img
-                src="/assets/aistudio/NeuralplanPP_fdb39126.jpeg"
-                alt="NeuralPlan"
-                className="w-full h-full object-cover"
-              />
-              {isSyncing && <div className="absolute inset-0 bg-blue-500/20 animate-ping" />}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-bold text-lg sm:text-xl text-slate-900 dark:text-white tracking-tight whitespace-nowrap">
-                  NeuralPlan
-                </h1>
-              </div>
-              <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                <span className={`font-bold tabular-nums ${state.stats.currentStreak >= 7 ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}`}>
-                  {state.stats.currentStreak}d Streak
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className={isTodayStreakComplete ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-amber-600 dark:text-amber-400 font-semibold'}>
-                  Today: {isTodayStreakComplete ? 'Complete' : 'Pending'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{authUser ? 'Cloud Sync' : isSyncing ? 'Syncing' : 'Local Session'}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            {state.stats.mainGoal && (
-              <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800 border border-sky-900/10 dark:border-white/10 mr-1">
-                <Target className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate max-w-[140px]">{state.stats.mainGoal}</span>
-              </div>
-            )}
-
-            {/* Coach CMS Button - Visible exclusively to verified admin */}
-            {isAdmin && (
-              <button
-                onClick={handleOpenAdminCMS}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-md bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-amber-500/20 hover:brightness-110 whitespace-nowrap shrink-0"
-                title="Open Coach Executive Console"
-              >
-                <Users className="w-4 h-4" />
-                <span>Coach CMS</span>
-                <span className="text-[9px] px-1.5 py-0.2 bg-black/20 rounded font-mono">Admin</span>
-              </button>
-            )}
-
-            {/* Direct Google Sign-In / Gmail Digest & Profile Controls */}
-            <div data-tour="account-nav" className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-              {!authUser ? (
-                <GoogleSignInButton
-                  onClick={handleGoogleSignIn}
-                  label="Sign in with Google"
-                  compact
+        <div className="max-w-7xl mx-auto px-3 sm:px-4">
+          <div className="h-16 flex items-center justify-between gap-2 sm:gap-4">
+            <div className="flex items-center space-x-2.5 sm:space-x-3.5 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shadow-md border border-sky-900/10 dark:border-white/15 relative group bg-[#eaf6f9] shrink-0">
+                <img
+                  src="/assets/aistudio/NeuralplanPP_fdb39126.jpeg"
+                  alt="NeuralPlan"
+                  className="w-full h-full object-cover"
                 />
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowGmailDigest(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-semibold transition-all shadow-sm whitespace-nowrap shrink-0"
-                    title="Preview and send your daily focus tips & progress update to Gmail"
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Gmail Digest</span>
-                  </button>
-                  <button
-                    onClick={handleSignOut}
-                    className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold border border-sky-900/10 dark:border-white/10 transition-all whitespace-nowrap shrink-0"
-                    title="Sign out of Google & Firebase Auth"
-                  >
-                    <LogOut className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span>Sign Out</span>
-                  </button>
-                </>
+                {isSyncing && <div className="absolute inset-0 bg-blue-500/20 animate-ping" />}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="font-bold text-base sm:text-xl text-slate-900 dark:text-white tracking-tight whitespace-nowrap">
+                    NeuralPlan
+                  </h1>
+                </div>
+                <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
+                  <span className={`font-bold tabular-nums ${state.stats.currentStreak >= 7 ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                    {state.stats.currentStreak}d Streak
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className={isTodayStreakComplete ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-amber-600 dark:text-amber-400 font-semibold'}>
+                    Today: {isTodayStreakComplete ? 'Complete' : 'Pending'}
+                  </span>
+                  <span className="hidden sm:inline" aria-hidden="true">·</span>
+                  <span className="hidden sm:inline">{authUser ? 'Cloud Sync' : isSyncing ? 'Syncing' : 'Local Session'}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {state.stats.mainGoal && (
+                <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800 border border-sky-900/10 dark:border-white/10 mr-1">
+                  <Target className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate max-w-[140px]">{state.stats.mainGoal}</span>
+                </div>
               )}
 
-              {/* User Profile Settings Button */}
-              <button
-                onClick={() => {
-                  setSettingsInitialTab('profile');
-                  setShowUserSettings(true);
-                }}
-                className="flex items-center gap-2 p-1 pl-1.5 pr-2.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/80 hover:bg-sky-100/80 dark:hover:bg-slate-700/80 border border-sky-900/10 dark:border-slate-700/60 transition-all text-left group shadow-sm shrink-0"
-                title="Open Profile Settings, Achievement Hall & Firebase Account"
-              >
-                <div className="relative">
-                  <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 via-violet-500 to-amber-400 flex items-center justify-center text-xs font-bold text-white shadow-sm overflow-hidden">
-                    {authUser?.photoURL ? (
-                      <img src={authUser.photoURL} alt="User" className="w-full h-full object-cover" />
-                    ) : (
-                      <span>
-                        {(state.stats.displayName || authUser?.displayName || 'P')[0].toUpperCase()}
-                      </span>
-                    )}
-                  </div>
-                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${
-                    authUser ? 'bg-emerald-500' : 'bg-amber-400'
-                  }`} />
-                </div>
-                <div className="hidden sm:flex flex-col">
-                  <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-none group-hover:text-blue-600 dark:group-hover:text-blue-300 transition-colors">
-                    {state.stats.displayName || authUser?.displayName || 'My Profile'}
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 leading-none mt-0.5 tabular-nums">
-                    {state.stats.unlockedBadgeIds.length} Badges
-                  </span>
-                </div>
-              </button>
-            </div>
+              {/* Coach CMS Button - Desktop */}
+              {isAdmin && (
+                <button
+                  onClick={handleOpenAdminCMS}
+                  className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-md bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-amber-500/20 hover:brightness-110 whitespace-nowrap shrink-0"
+                  title="Open Coach Executive Console"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Coach CMS</span>
+                  <span className="text-[9px] px-1.5 py-0.2 bg-black/20 rounded font-mono">Admin</span>
+                </button>
+              )}
 
-            {/* NeuralPlan XR & Zen Focus Navigation Cluster */}
-            <div data-tour="modes-nav" className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              {/* Direct Google Sign-In / Gmail Digest & Profile Controls */}
+              <div data-tour="account-nav" className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                {!authUser ? (
+                  <GoogleSignInButton
+                    onClick={handleGoogleSignIn}
+                    label="Sign in with Google"
+                    compact
+                  />
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowGmailDigest(true)}
+                      className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-semibold transition-all shadow-sm whitespace-nowrap shrink-0"
+                      title="Preview and send your daily focus tips & progress update to Gmail"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Gmail Digest</span>
+                    </button>
+                    <button
+                      onClick={handleSignOut}
+                      className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold border border-sky-900/10 dark:border-white/10 transition-all whitespace-nowrap shrink-0"
+                      title="Sign out of Google & Firebase Auth"
+                    >
+                      <LogOut className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                      <span>Sign Out</span>
+                    </button>
+                  </>
+                )}
+
+                {/* User Profile Settings Button */}
+                <button
+                  onClick={() => {
+                    setSettingsInitialTab('profile');
+                    setShowUserSettings(true);
+                  }}
+                  className="flex items-center gap-1.5 sm:gap-2 p-1 pl-1.5 pr-2 sm:pr-2.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/80 hover:bg-sky-100/80 dark:hover:bg-slate-700/80 border border-sky-900/10 dark:border-slate-700/60 transition-all text-left group shadow-sm shrink-0"
+                  title="Open Profile Settings, Achievement Hall & Firebase Account"
+                >
+                  <div className="relative">
+                    <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 via-violet-500 to-amber-400 flex items-center justify-center text-xs font-bold text-white shadow-sm overflow-hidden">
+                      {authUser?.photoURL ? (
+                        <img src={authUser.photoURL} alt="User" className="w-full h-full object-cover" />
+                      ) : (
+                        <span>
+                          {(state.stats.displayName || authUser?.displayName || 'P')[0].toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${
+                      authUser ? 'bg-emerald-500' : 'bg-amber-400'
+                    }`} />
+                  </div>
+                  <div className="hidden sm:flex flex-col">
+                    <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-none group-hover:text-blue-600 dark:group-hover:text-blue-300 transition-colors">
+                      {state.stats.displayName || authUser?.displayName || 'My Profile'}
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 leading-none mt-0.5 tabular-nums">
+                      {state.stats.unlockedBadgeIds.length} Badges
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              {/* NeuralPlan XR & Zen Focus Navigation Cluster - Desktop */}
+              <div data-tour="modes-nav" className="hidden lg:flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowXRMode(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 text-xs font-semibold transition-all shadow-sm whitespace-nowrap shrink-0"
+                  title="Open NeuralPlan XR Attention & Gaze Simulation Prototype"
+                >
+                  <VrHeadsetIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>NeuralPlan XR</span>
+                </button>
+
+                <button 
+                  onClick={() => setShowZenMode(true)} 
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-50 dark:bg-teal-500/20 hover:bg-violet-100 dark:hover:bg-teal-500/30 text-violet-800 dark:text-teal-300 border border-violet-300/70 dark:border-teal-500/40 text-xs font-semibold transition-all shadow-sm active:scale-95 whitespace-nowrap shrink-0"
+                  title="Open Zen Focus, Relaxation Mode & Meditation Game"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-violet-600 dark:text-teal-400" />
+                  <span>Zen Focus</span>
+                </button>
+              </div>
+
+              {/* Re-diagnose Button - Desktop */}
+              <button 
+                onClick={handleRediagnose} 
+                className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/90 hover:bg-sky-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-sky-900/10 dark:border-white/10 text-xs font-semibold transition-all shadow-sm group whitespace-nowrap shrink-0"
+                title="Restart cognitive diagnostic to recalibrate your archetype"
+              >
+                <RefreshCcw className="w-3.5 h-3.5 text-blue-600 dark:text-indigo-400 group-hover:rotate-180 transition-transform duration-500" />
+                <span>Re-diagnose</span>
+              </button>
+
+              <ReadingSupportPopover
+                isOpen={showReadingPopover}
+                onToggle={() => setShowReadingPopover((v) => !v)}
+                onClose={() => setShowReadingPopover(false)}
+                preferences={activeReadingPrefs}
+                onChange={handleUpdateReadingPreferences}
+              />
+
+              <ThemeToggle theme={theme} onChangeTheme={setTheme} compact />
+
               <button
                 type="button"
-                onClick={() => setShowXRMode(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 text-xs font-semibold transition-all shadow-sm whitespace-nowrap shrink-0"
-                title="Open NeuralPlan XR Attention & Gaze Simulation Prototype"
+                onClick={() => setShowGuidedTour(true)}
+                className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-sky-100/70 dark:hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
+                title="Launch Interactive Workspace Walkthrough"
+                aria-label="Workspace Guide"
               >
-                <VrHeadsetIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span className="hidden md:inline">NeuralPlan XR</span>
-                <span className="md:hidden">XR</span>
+                <HelpCircle className="w-4 h-4" />
+                <span className="hidden xl:inline">Guide</span>
               </button>
 
               <button 
-                onClick={() => setShowZenMode(true)} 
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-50 dark:bg-teal-500/20 hover:bg-violet-100 dark:hover:bg-teal-500/30 text-violet-800 dark:text-teal-300 border border-violet-300/70 dark:border-teal-500/40 text-xs font-semibold transition-all shadow-sm active:scale-95 whitespace-nowrap shrink-0"
-                title="Open Zen Focus, Relaxation Mode & Meditation Game"
+                onClick={() => setShowSplash(true)} 
+                className="hidden lg:flex p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-sky-100/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+                title="Re-run Startup Sequence"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile & Tablet Action Strip: ensures every desktop option is visible & tappable on small screens */}
+          <div className="flex lg:hidden items-center gap-2 pb-2.5 pt-0.5 overflow-x-auto border-t border-sky-900/5 dark:border-slate-800/70">
+            <div data-tour="modes-nav" className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowXRMode(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                <VrHeadsetIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>NeuralPlan XR</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowZenMode(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-violet-50 dark:bg-teal-500/20 text-violet-800 dark:text-teal-300 border border-violet-300/70 dark:border-teal-500/40 text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5 text-violet-600 dark:text-teal-400" />
                 <span>Zen Focus</span>
               </button>
             </div>
 
-            {/* Re-diagnose Button */}
-            <button 
-              onClick={handleRediagnose} 
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/90 hover:bg-sky-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-sky-900/10 dark:border-white/10 text-xs font-semibold transition-all shadow-sm group whitespace-nowrap shrink-0"
-              title="Restart cognitive diagnostic to recalibrate your archetype"
+            <button
+              type="button"
+              onClick={handleRediagnose}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 border border-sky-900/10 dark:border-white/10 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <RefreshCcw className="w-3.5 h-3.5 text-blue-600 dark:text-indigo-400 group-hover:rotate-180 transition-transform duration-500" />
-              <span className="hidden lg:inline">Re-diagnose</span>
+              <RefreshCcw className="w-3.5 h-3.5 text-blue-600 dark:text-indigo-400" />
+              <span>Re-diagnose</span>
             </button>
-
-            <ReadingSupportPopover
-              isOpen={showReadingPopover}
-              onToggle={() => setShowReadingPopover((v) => !v)}
-              onClose={() => setShowReadingPopover(false)}
-              preferences={activeReadingPrefs}
-              onChange={handleUpdateReadingPreferences}
-            />
-
-            <ThemeToggle theme={theme} onChangeTheme={setTheme} compact />
 
             <button
               type="button"
               onClick={() => setShowGuidedTour(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-sky-100/70 dark:hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
-              title="Launch Interactive Workspace Walkthrough"
-              aria-label="Workspace Guide"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 border border-sky-900/10 dark:border-white/10 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <HelpCircle className="w-4 h-4" />
-              <span className="hidden xl:inline">Guide</span>
+              <HelpCircle className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Guide</span>
             </button>
 
-            <button 
-              onClick={() => setShowSplash(true)} 
-              className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-sky-100/70 dark:hover:bg-slate-800 transition-colors shrink-0"
-              title="Re-run Startup Sequence"
+            {authUser && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowGmailDigest(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Gmail Digest</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-sky-900/10 dark:border-white/10 text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleOpenAdminCMS}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Coach CMS</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowSplash(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F2F9FC] dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 border border-sky-900/10 dark:border-white/10 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Intro</span>
             </button>
           </div>
         </div>

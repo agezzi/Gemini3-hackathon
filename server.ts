@@ -1,21 +1,28 @@
 import express from 'express';
 import type { Request, Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { buildCalibratedAnalysis } from './services/calibratedFallback';
+
 const PROFILE_ANALYSIS_INSTRUCTION = `You are a clinical neuro-psychologist specialized in Neurodiversity. 
 Analyze the questionnaire results to provide a definitive diagnosis on the cognitive spectrum.
 Output JSON: { "primaryType": "Clear Label", "traits": ["3 distinct traits"], "recommendations": ["3 calibrations"], "scores": { "focus": 0-100, "sensory": 0-100, "processing": 0-100, "executive": 0-100 } }`;
 
-const SYSTEM_INSTRUCTION = `You are an expert neuro-behavioral analyst and productivity coach. 
+const SYSTEM_INSTRUCTION = `You are an expert neuro-behavioral analyst and productivity coach.
 Your goal is to support users with neuro-divergent traits (ADHD, Autism, Dyslexia, etc.).
+
+STRICT GROUNDING RULES:
+1. NEVER invent unrelated tasks (never add financial audits, meetings, or tasks the user did not write).
+2. Every work block in 'adaptedPlan' MUST come directly from the user's 'Target Objectives for Next Session' (plus short transition/re-entry buffers).
+3. For EVERY behavioral struggle the user reports in 'Recent Behavioral History' (e.g., hard to start tasks, struggling to continue after a break, distraction, fatigue), you MUST diagnose it in 'insights' and propose a concrete, named method to overcome it across 'insights', 'quickWins', 'adaptedPlan', and 'explanation'.
+
 OUTPUT FORMAT (JSON ONLY):
-- 'insights': Diagnostic patterns and behavioral analysis.
+- 'insights': Diagnostic patterns referencing the user's exact struggle AND concrete techniques to overcome each block.
 - 'burnoutAlert': { level: 'low'|'moderate'|'critical', message: 'Specific warning', recoveryAction: 'Immediate sensory/cognitive fix' } (Return null if no risk).
-- 'quickWins': Array of 1-3 specific, dopamine-triggering tasks under 5 minutes.
-- 'adaptedPlan': The schedule with [High/Med/Low Load] tags.
-- 'explanation': The 'Why' behind the specific sequence.`;
+- 'quickWins': Array of 1-3 specific <5-minute starter actions tied directly to the user's real goals and blocks.
+- 'adaptedPlan': Time-blocked schedule of ONLY the user's stated objectives + recovery/re-entry buffers, using [High Load]/[Med Load]/[Low Load] tags.
+- 'explanation': The 'Why' explaining how this sequence solves their stated struggles.`;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -128,27 +135,9 @@ function buildFallbackProfile(answers: Record<string, string>) {
   };
 }
 
-// Fallback analysis generator
-function buildFallbackAnalysis(history: string, goals: string) {
-  return {
-    insights: "Analysis of your recent behavioral inputs reveals high morning cognitive velocity paired with a tendency toward post-hyperfocus exhaustion. Unplanned context-switches create noticeable dopamine friction.",
-    quickWins: [
-      "Set a 3-minute timer to clear immediate physical workspace distractions.",
-      "Place mobile devices outside direct line-of-sight for the next 25 minutes.",
-      "Hydrate with cold water to provide instantaneous sensory autonomic grounding."
-    ],
-    adaptedPlan: `09:00 - 09:45: [High Load] Core Priority Sprint (Cap 45m strictly)
-10:00 - 10:45: [Med Load] Execution & Secondary Analysis
-11:00 - 11:30: [Low Load] Communication Triage (Max 10 messages)
-13:00 - 13:45: [Transition] Strategy Prep & Micro Task
-14:00 - 15:00: [Med Load] Team Collaborative Session`,
-    explanation: "This schedule structure employs Behavioral Interleaving to protect cognitive reserves. Demanding cognitive tasks are front-loaded, and restorative buffers are enforced between sessions to eliminate redlining.",
-    burnoutAlert: {
-      level: 'moderate',
-      message: "Potential for Afternoon Executive Paralysis detected.",
-      recoveryAction: "Implement 10 minutes of low-stimulus environment (dim lights, no screens) at 12:30."
-    }
-  };
+// Dynamic fallback analysis generator grounded in user inputs
+function buildFallbackAnalysis(history: string, goals: string, profile: any = null) {
+  return buildCalibratedAnalysis(history, goals, profile);
 }
 
 // API Routes
@@ -236,7 +225,7 @@ Target Objectives for Next Session: ${goals || ''}`,
     return res.json(parsed);
   } catch (err: any) {
     console.warn('Gemini behavior analysis failed, deploying calibrated fallback:', err.message || err);
-    return res.json(buildFallbackAnalysis(history || '', goals || ''));
+    return res.json(buildFallbackAnalysis(history || '', goals || '', profile || null));
   }
 });
 
@@ -743,6 +732,7 @@ export class ErrorOverlay extends HTMLElement {}
 `);
     });
 
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa'
@@ -760,4 +750,8 @@ export class ErrorOverlay extends HTMLElement {}
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

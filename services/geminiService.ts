@@ -1,24 +1,11 @@
 import { AnalysisResult, NeuralProfile } from "../types";
+import { buildCalibratedAnalysis } from "./calibratedFallback";
 
-export const getMockAnalysis = (): AnalysisResult => ({
-  insights: "Analysis of your 'Neural Redlining' patterns indicates high-intensity focus periods followed by severe dopamine crashes. Your 'Waiting Mode' at 1pm is a classic symptom of executive paralysis preceding scheduled obligations. Current cognitive load is trending towards 'Strained'.",
-  quickWins: [
-    "Set a 2-minute timer to clear exactly 3 emails.",
-    "Place your phone in a separate room for the next 15 minutes.",
-    "Refill water bottle with ice for sensory grounding."
-  ],
-  adaptedPlan: `09:00 - 09:45: [High Load] Financial Audit Block 1 (Focus on Chunk 1: Data Entry)
-10:00 - 10:45: [High Load] Financial Audit Block 2 (Focus on Chunk 2: Reconciliation)
-11:00 - 11:30: [Low Load] Email Triage (Max 10 items)
-13:00 - 13:45: [Med Load] Team Sync Prep (Transition Protocol)
-14:00 - 15:00: [Med Load] Team Sync Meeting`,
-  explanation: "This plan utilizes 'Interleaving' to prevent burnout. High-load tasks are front-loaded when your anxiety-driven morning energy is peak, but capped at 45 minutes to avoid the crash observed in your history. Transition buffers are strictly enforced.",
-  burnoutAlert: {
-    level: 'moderate',
-    message: "Detected potential for 'Post-Hyperfocus Collapse'.",
-    recoveryAction: "Implement 10 minutes of low-stimulus environment (dim lights, no screens) at 12:00."
-  }
-});
+export const getMockAnalysis = (
+  history: string = '',
+  goals: string = '',
+  profile: NeuralProfile | null = null
+): AnalysisResult => buildCalibratedAnalysis(history, goals, profile);
 
 export const getClientFallbackProfile = (answers: Record<string, string>): NeuralProfile => {
   const archetype = answers.archetype || 'sprint_redliner';
@@ -148,7 +135,7 @@ export const analyzeBehavior = async (
     return data;
   } catch (err) {
     console.warn('Behavior API request encountered an issue, using calibrated analysis:', err);
-    return getMockAnalysis();
+    return buildCalibratedAnalysis(history, goals, profile);
   }
 };
 

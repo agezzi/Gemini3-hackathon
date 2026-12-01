@@ -47,9 +47,19 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({
     }
   }, [isOpen]);
 
+  const findVisibleTarget = useCallback((selector: string): HTMLElement | null => {
+    const matches = Array.from(document.querySelectorAll(selector)) as HTMLElement[];
+    return (
+      matches.find((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      }) || matches[0] || null
+    );
+  }, []);
+
   const measureTarget = useCallback(() => {
     if (!isOpen || !currentStep) return;
-    const el = document.querySelector(currentStep.targetSelector) as HTMLElement | null;
+    const el = findVisibleTarget(currentStep.targetSelector);
     if (!el) {
       setTargetRect(null);
       return;
@@ -67,12 +77,12 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({
       width: rect.width + PADDING * 2,
       height: rect.height + PADDING * 2,
     });
-  }, [isOpen, currentStep]);
+  }, [isOpen, currentStep, findVisibleTarget]);
 
   // Scroll target element smoothly into view on step change, then re-measure
   useEffect(() => {
     if (!isOpen || !currentStep) return;
-    const el = document.querySelector(currentStep.targetSelector) as HTMLElement | null;
+    const el = findVisibleTarget(currentStep.targetSelector);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
     }
@@ -83,7 +93,7 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [isOpen, stepIndex, currentStep, measureTarget]);
+  }, [isOpen, stepIndex, currentStep, measureTarget, findVisibleTarget]);
 
   // Keep spotlight synced on scroll / resize
   useEffect(() => {
