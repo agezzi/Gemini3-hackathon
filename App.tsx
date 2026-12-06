@@ -27,7 +27,15 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { onAuthStateChanged, updateProfile, User } from 'firebase/auth';
-import { auth, signInWithGoogleAndGmail, signOutGoogle } from './services/firebase';
+import {
+  auth,
+  signInWithGoogleAndGmail,
+  signOutGoogle,
+  consumeAuthRedirectResult,
+  hasPendingAuthRedirect,
+  formatFirebaseAuthError,
+  NeuralAuthNotice,
+} from './services/firebase';
 import { 
   syncUserProfile, 
   subscribeToUserProfile,
@@ -253,9 +261,14 @@ const App: React.FC = () => {
       return 'light';
     }
   });
-  const [showSplash, setShowSplash] = useState<boolean>(() => !isDirectAdminUrl());
+  const [showSplash, setShowSplash] = useState<boolean>(
+    () => !isDirectAdminUrl() && !hasPendingAuthRedirect()
+  );
   const [isSyncing, setIsSyncing] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isAuthSigningIn, setIsAuthSigningIn] = useState(false);
+  const [authNotice, setAuthNotice] = useState<NeuralAuthNotice | null>(null);
+  const [copiedAuthUrl, setCopiedAuthUrl] = useState(false);
   const [showAdminCMS, setShowAdminCMS] = useState<boolean>(() => isDirectAdminUrl());
   const [showUserSettings, setShowUserSettings] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'profile' | 'badges' | 'account'>('profile');
@@ -412,13 +425,32 @@ const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [showSplash, state.isOnboarding, state.showBriefing, showAdminCMS, showXRMode, showZenMode]);
 
-  // Track Firebase Authentication State
+  // Track Firebase Authentication State & consume any pending mobile OAuth redirect
   useEffect(() => {
+    let active = true;
+    consumeAuthRedirectResult().then((outcome) => {
+      if (!active) return;
+      if (outcome.status === 'signed_in') {
+        setAuthUser(outcome.user);
+        setAuthNotice(null);
+        setShowSplash(false);
+      } else if (outcome.status === 'redirect_blocked' || outcome.status === 'error') {
+        setAuthNotice(outcome.notice);
+        setShowSplash(false);
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
+      if (user) {
+        setAuthNotice(null);
+      }
       setAuthLoading(false);
     });
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // Admin shortcut (Ctrl+Shift+A or Cmd+Shift+A) to toggle Coach CMS
@@ -1041,11 +1073,38 @@ const App: React.FC = () => {
     }
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (preferRedirect = false) => {
+    setAuthNotice(null);
+    setIsAuthSigningIn(true);
     try {
-      await signInWithGoogleAndGmail();
+      const res = await signInWithGoogleAndGmail({ preferRedirect });
+      if (res.redirected) {
+        return;
+      }
+      setAuthNotice(null);
     } catch (err) {
-      console.error('Google Sign-In Error:', err);
+      const formatted = formatFirebaseAuthError(err);
+      console.error('Google Sign-In Error:', formatted.code, formatted.userMessage);
+      setAuthNotice({
+        code: formatted.code,
+        message: formatted.userMessage,
+        canTryRedirect: formatted.canTryRedirect,
+        isInAppBrowser: formatted.isInAppBrowser,
+        isUnauthorizedDomain: formatted.isUnauthorizedDomain,
+      });
+    } finally {
+      setIsAuthSigningIn(false);
+    }
+  };
+
+  const handleCopyCurrentUrl = async () => {
+    if (typeof window === 'undefined') return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedAuthUrl(true);
+      setTimeout(() => setCopiedAuthUrl(false), 3000);
+    } catch {
+      // Ignore clipboard failures
     }
   };
 
@@ -1284,8 +1343,9 @@ const App: React.FC = () => {
               <div data-tour="account-nav" className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                 {!authUser ? (
                   <GoogleSignInButton
-                    onClick={handleGoogleSignIn}
-                    label="Sign in with Google"
+                    onClick={() => handleGoogleSignIn(false)}
+                    loading={isAuthSigningIn}
+                    label={isAuthSigningIn ? 'Signing in...' : 'Sign in with Google'}
                     compact
                   />
                 ) : (
@@ -1493,6 +1553,67 @@ const App: React.FC = () => {
 
       {/* Main Workspace Layout */}
       <main className="max-w-7xl mx-auto px-4 mt-8 relative z-10">
+        {/* Mobile / Browser Google Sign-In Assistance Banner */}
+        {authNotice && !authUser && (
+          <div
+            role="alert"
+            className="mb-6 rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/95 dark:bg-amber-950/40 px-4 py-3.5 shadow-sm backdrop-blur-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="p-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Google Sign-In Attention
+                </div>
+                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {authNotice.message}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {authNotice.isInAppBrowser && (
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentUrl}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap"
+                >
+                  {copiedAuthUrl ? 'Link Copied!' : 'Copy Link for Browser'}
+                </button>
+              )}
+              {authNotice.canTryRedirect && (
+                <button
+                  type="button"
+                  disabled={isAuthSigningIn}
+                  onClick={() => handleGoogleSignIn(true)}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap disabled:opacity-60"
+                >
+                  Use Full-Page Sign-In
+                </button>
+              )}
+              {!authNotice.isInAppBrowser && !authNotice.isUnauthorizedDomain && (
+                <button
+                  type="button"
+                  disabled={isAuthSigningIn}
+                  onClick={() => handleGoogleSignIn(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-60"
+                >
+                  Retry Sign-In
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAuthNotice(null)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Real-time Coach Feedback Banner */}
         {authUser && (
           <MemberFeedbackBanner userId={authUser.uid} feedbackList={userFeedback} />
@@ -1561,7 +1682,8 @@ const App: React.FC = () => {
               onUpdateReminder={handleUpdateReminder}
               onUpdateDigestSettings={handleUpdateDigestSettings}
               onOpenGmailDigest={() => setShowGmailDigest(true)}
-              onGoogleSignIn={handleGoogleSignIn}
+              onGoogleSignIn={() => handleGoogleSignIn(false)}
+              isGoogleSigningIn={isAuthSigningIn}
               onOpenBadges={() => {
                 setSettingsInitialTab('badges');
                 setShowUserSettings(true);

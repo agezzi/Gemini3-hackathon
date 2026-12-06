@@ -44,6 +44,7 @@ interface StatsPanelProps {
   onUpdateDigestSettings?: (settings: Partial<EmailDigestSettings>) => void;
   onOpenGmailDigest?: () => void;
   onGoogleSignIn?: () => void;
+  isGoogleSigningIn?: boolean;
   onOpenBadges?: () => void;
   onRediagnose?: () => void;
   onOpenZenMode?: () => void;
@@ -74,6 +75,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
   onUpdateDigestSettings,
   onOpenGmailDigest,
   onGoogleSignIn,
+  isGoogleSigningIn = false,
   onOpenBadges,
   onRediagnose,
   onOpenZenMode,
@@ -666,7 +668,8 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
             {onGoogleSignIn && (
               <GoogleSignInButton
                 onClick={onGoogleSignIn}
-                label="Sign in with Google"
+                loading={isGoogleSigningIn}
+                label={isGoogleSigningIn ? 'Signing in...' : 'Sign in with Google'}
                 compact
                 className="w-full"
               />

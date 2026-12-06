@@ -22,7 +22,7 @@ import {
   composeDailyDigest,
   sendDailyDigestViaGmail,
 } from '../services/gmailService';
-import { getGmailAccessToken, signInWithGoogleAndGmail } from '../services/firebase';
+import { getGmailAccessToken, signInWithGoogleAndGmail, formatFirebaseAuthError } from '../services/firebase';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface GmailDigestModalProps {
@@ -97,12 +97,16 @@ export const GmailDigestModal: React.FC<GmailDigestModalProps> = ({
     setErrorMsg(null);
     try {
       const res = await signInWithGoogleAndGmail();
+      if (res.redirected) {
+        return;
+      }
       setHasToken(Boolean(res.accessToken));
       if (!res.accessToken) {
         setErrorMsg('Google signed in, but Gmail send permission was not granted. Please allow Gmail send permission when prompted.');
       }
     } catch (err: any) {
-      setErrorMsg('Google sign-in was cancelled or blocked. Please try again.');
+      const formatted = formatFirebaseAuthError(err);
+      setErrorMsg(formatted.userMessage);
     } finally {
       setIsAuthorizing(false);
     }
@@ -118,6 +122,9 @@ export const GmailDigestModal: React.FC<GmailDigestModalProps> = ({
       if (!token) {
         setIsAuthorizing(true);
         const authRes = await signInWithGoogleAndGmail();
+        if (authRes.redirected) {
+          return;
+        }
         token = authRes.accessToken;
         setHasToken(Boolean(token));
         setIsAuthorizing(false);
@@ -142,6 +149,9 @@ export const GmailDigestModal: React.FC<GmailDigestModalProps> = ({
         // Token expired or missing gmail.send scope — re-prompt cleanly once
         setIsAuthorizing(true);
         const reauth = await signInWithGoogleAndGmail();
+        if (reauth.redirected) {
+          return;
+        }
         setIsAuthorizing(false);
         if (reauth.accessToken) {
           setHasToken(true);

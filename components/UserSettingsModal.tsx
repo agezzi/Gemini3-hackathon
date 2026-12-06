@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { UserStats, Achievement, EmailDigestSettings, UiThemeId } from '../types';
 import { ACHIEVEMENTS, UNLOCKABLE_THEMES } from '../constants';
-import { signInWithGoogleAndGmail, signOutGoogle } from '../services/firebase';
+import { signInWithGoogleAndGmail, signOutGoogle, formatFirebaseAuthError } from '../services/firebase';
 import { User as FirebaseUser } from 'firebase/auth';
 import { syncUserProfile } from '../services/cohortService';
 import { ThemeToggle, ThemeMode } from './ThemeToggle';
@@ -118,12 +118,16 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     setIsLinking(true);
     setCloudSyncMsg(null);
     try {
-      await signInWithGoogleAndGmail();
+      const res = await signInWithGoogleAndGmail();
+      if (res.redirected) {
+        return;
+      }
       setCloudSyncMsg('Google Account & Gmail Daily Digest connected!');
       setTimeout(() => setCloudSyncMsg(null), 4000);
     } catch (err: any) {
-      console.error('Firebase link error:', err);
-      setCloudSyncMsg('Connection could not be completed. Please try again.');
+      const formatted = formatFirebaseAuthError(err);
+      console.error('Firebase link error:', formatted.code, formatted.userMessage);
+      setCloudSyncMsg(formatted.userMessage);
     } finally {
       setIsLinking(false);
     }
