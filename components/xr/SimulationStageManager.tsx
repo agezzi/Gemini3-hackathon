@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   CheckCircle2,
+  Compass,
   Eye,
+  Glasses,
   LogOut,
+  MessageSquare,
   Pause,
   Play,
   RotateCcw,
@@ -11,31 +14,45 @@ import {
   SlidersHorizontal,
   Sparkles,
   Volume2,
-  VolumeX
+  VolumeX,
 } from 'lucide-react';
 import {
   CognitivePerformanceReport,
   DemoProfileId,
+  GazeSensorSource,
   GazeStateType,
   LiveTelemetrySnapshot,
   SimulationStageId,
-  TrackingMode
+  TrackingMode,
+  WebXRCapabilities,
+  XREnvironmentMode,
 } from '../../services/xr/xrTypes';
 import { GazeTrackingEngine } from '../../services/xr/gazeEngine';
 import {
   INVESTOR_DEMO_PROFILES,
-  STAGE_DEFINITIONS
+  STAGE_DEFINITIONS,
 } from '../../services/xr/investorDemoProfiles';
 import { xrSoundEngine } from '../../services/xr/xrSoundEngine';
 import { SimulationCanvas } from './SimulationCanvas';
+import {
+  WebXRSimulationCanvas,
+  WebXRSimulationHandle,
+} from './WebXRSimulationCanvas';
 
 interface SimulationStageManagerProps {
   initialTrackingMode: TrackingMode;
+  initialEnvironmentMode: XREnvironmentMode;
   initialDemoProfileId: DemoProfileId;
+  xrCapabilities: WebXRCapabilities;
+  onRefreshXR?: () => Promise<WebXRCapabilities>;
+  testerLabel?: string;
+  isGuestSession?: boolean;
   reducedMotion: boolean;
   onToggleReducedMotion: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  voiceGuidanceEnabled: boolean;
+  onToggleVoiceGuidance: () => void;
   onCompleteReport: (report: CognitivePerformanceReport) => void;
   onExitToLanding: () => void;
 }
@@ -49,16 +66,28 @@ const formatClock = (ms: number): string => {
 
 export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
   initialTrackingMode,
+  initialEnvironmentMode,
   initialDemoProfileId,
+  xrCapabilities,
+  onRefreshXR,
+  testerLabel,
+  isGuestSession,
   reducedMotion,
   onToggleReducedMotion,
   soundEnabled,
   onToggleSound,
+  voiceGuidanceEnabled,
+  onToggleVoiceGuidance,
   onCompleteReport,
-  onExitToLanding
+  onExitToLanding,
 }) => {
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialTrackingMode);
-  const [demoProfileId, setDemoProfileId] = useState<DemoProfileId>(initialDemoProfileId);
+  const [environmentMode, setEnvironmentMode] = useState<XREnvironmentMode>(
+    initialEnvironmentMode
+  );
+  const [demoProfileId, setDemoProfileId] = useState<DemoProfileId>(
+    initialDemoProfileId
+  );
   const [currentStageId, setCurrentStageId] = useState<SimulationStageId>(1);
   const [isPreStagePrompt, setIsPreStagePrompt] = useState<boolean>(true);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -68,6 +97,16 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     initialTrackingMode === 'investor_demo_synthetic' ? 2 : 1
   );
   const [gazeState, setGazeState] = useState<GazeStateType>('target');
+  const [gazeSensorSource, setGazeSensorSource] = useState<GazeSensorSource>(
+    initialTrackingMode === 'investor_demo_synthetic'
+      ? 'synthetic_demo'
+      : 'browser_pointer'
+  );
+  const [isInHeadset, setIsInHeadset] = useState<boolean>(false);
+  const [activeXRSessionMode, setActiveXRSessionMode] = useState<'vr' | 'ar' | null>(
+    null
+  );
+  const [xrStatusNotice, setXrStatusNotice] = useState<string | null>(null);
   const [cptFeedback, setCptFeedback] = useState<{
     text: string;
     tone: 'hit' | 'lure' | 'neutral';
@@ -79,14 +118,21 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     gazeDeviations: 0,
     avgRefocusMs: 0,
     elapsedValidMs: 0,
-    stageFixationPct: 100
+    stageFixationPct: 100,
   });
 
   const gazeEngineRef = useRef<GazeTrackingEngine>(
     new GazeTrackingEngine(initialTrackingMode, initialDemoProfileId)
   );
+  const webxrCanvasRef = useRef<WebXRSimulationHandle | null>(null);
+  const isInHeadsetRef = useRef<boolean>(false);
+  const hadHardwareEyeTrackingRef = useRef<boolean>(false);
   const lastTickRef = useRef<number>(performance.now());
   const cptToastTimerRef = useRef<number | null>(null);
+
+  isInHeadsetRef.current = isInHeadset;
+
+  const is3DMode = environmentMode !== '2d_simulation';
 
   const stageDef = useMemo(
     () => STAGE_DEFINITIONS.find((s) => s.id === currentStageId)!,
@@ -94,15 +140,22 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
   );
   const stageDurationMs = stageDef.durationSeconds * 1000;
 
-  // Keep sound engine in sync cleanly
+  // Keep sound & voice guidance engines synced
   useEffect(() => {
     xrSoundEngine.setEnabled(soundEnabled);
+    xrSoundEngine.setVoiceEnabled(voiceGuidanceEnabled);
     if (soundEnabled && !isPreStagePrompt && !isPaused && currentStageId < 5) {
       xrSoundEngine.startAmbient();
     } else {
       xrSoundEngine.stopAmbient();
     }
-  }, [soundEnabled, isPreStagePrompt, isPaused, currentStageId]);
+  }, [
+    soundEnabled,
+    voiceGuidanceEnabled,
+    isPreStagePrompt,
+    isPaused,
+    currentStageId,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -128,16 +181,28 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
   );
 
   // Automatic Focus-Loss / Tab-Visibility Pause Protection
+  // Guarded when inside an active WebXR headset session so browser blur doesn't false-pause
   useEffect(() => {
     const handleVisibility = () => {
-      if (document.hidden && !isPreStagePrompt && currentStageId < 5 && !isPaused) {
+      if (
+        document.hidden &&
+        !isInHeadsetRef.current &&
+        !isPreStagePrompt &&
+        currentStageId < 5 &&
+        !isPaused
+      ) {
         setIsPaused(true);
         setFocusLostNotice(true);
         gazeEngineRef.current.setPaused(true);
       }
     };
     const handleBlur = () => {
-      if (!isPreStagePrompt && currentStageId < 5 && !isPaused) {
+      if (
+        !isInHeadsetRef.current &&
+        !isPreStagePrompt &&
+        currentStageId < 5 &&
+        !isPaused
+      ) {
         setIsPaused(true);
         setFocusLostNotice(true);
         gazeEngineRef.current.setPaused(true);
@@ -152,6 +217,24 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     };
   }, [isPreStagePrompt, currentStageId, isPaused]);
 
+  // Speak pre-stage instructions cleanly when entering Stages 2, 3, or 4 prompt card
+  useEffect(() => {
+    if (!isPreStagePrompt || currentStageId === 5) return;
+    if (currentStageId === 2) {
+      xrSoundEngine.speakGuidance(
+        'Stage 2, Visual Distraction. A cyan light has entered your environment. Keep your focus anchored on the central amber light, then press Start Stage or pull your trigger.'
+      );
+    } else if (currentStageId === 3) {
+      xrSoundEngine.speakGuidance(
+        'Stage 3, Competing Stimuli. Multiple lights will cross your peripheral view. Hold your gaze on the central amber light, then start when ready.'
+      );
+    } else if (currentStageId === 4) {
+      xrSoundEngine.speakGuidance(
+        'Stage 4, Sustained Attention and Response Control. Keep watching the amber light. Press Spacebar, pinch, or pull your trigger only when it performs a double pulse.'
+      );
+    }
+  }, [currentStageId, isPreStagePrompt]);
+
   const beginCurrentStage = useCallback(() => {
     if (currentStageId === 5) return;
     gazeEngineRef.current.startStage(currentStageId, 'target');
@@ -160,11 +243,33 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     setFocusLostNotice(false);
     setIsPreStagePrompt(false);
     lastTickRef.current = performance.now();
+
+    if (currentStageId === 1) {
+      xrSoundEngine.speakGuidance(
+        'Stage 1 active. Rest your gaze gently on the central amber light.'
+      );
+    } else if (currentStageId === 2) {
+      xrSoundEngine.speakGuidance(
+        'Stage 2 active. Ignore the moving peripheral light and stay with the amber core.'
+      );
+    } else if (currentStageId === 3) {
+      xrSoundEngine.speakGuidance(
+        'Stage 3 active. Maintain steady fixation on the amber light.'
+      );
+    } else if (currentStageId === 4) {
+      xrSoundEngine.speakGuidance(
+        'Stage 4 active. Respond only when you see a double pulse.'
+      );
+    }
   }, [currentStageId]);
 
-  // Auto-advance pre-stage instruction card briefly in Investor Demo Mode so demo feels effortless
+  // Auto-advance pre-stage instruction card briefly in Investor Demo Mode
   useEffect(() => {
-    if (trackingMode === 'investor_demo_synthetic' && isPreStagePrompt && currentStageId < 5) {
+    if (
+      trackingMode === 'investor_demo_synthetic' &&
+      isPreStagePrompt &&
+      currentStageId < 5
+    ) {
       const timer = window.setTimeout(() => {
         beginCurrentStage();
       }, 1800);
@@ -182,6 +287,9 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     } else if (currentStageId === 4) {
       xrSoundEngine.playCompletionChord();
       xrSoundEngine.stopAmbient();
+      xrSoundEngine.speakGuidance(
+        'Your focus experience is complete. Your session results are ready.'
+      );
       setCurrentStageId(5);
       setIsPreStagePrompt(false);
       setIsPaused(false);
@@ -218,21 +326,20 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     return () => window.clearInterval(interval);
   }, [isPreStagePrompt, isPaused, currentStageId, playbackSpeed, stageDurationMs]);
 
-  // Trigger stage advancement right when stageElapsedMs hits stageDurationMs
   useEffect(() => {
     if (!isPreStagePrompt && currentStageId < 5 && stageElapsedMs >= stageDurationMs) {
       advanceToNextStage();
     }
   }, [stageElapsedMs, stageDurationMs, isPreStagePrompt, currentStageId, advanceToNextStage]);
 
-  // Stage 4 Participant Double-Pulse Response Handler (Spacebar + Screen Button)
+  // Stage 4 Participant Double-Pulse Response Handler
   const triggerCPTResponse = useCallback(() => {
     if (currentStageId !== 4 || isPreStagePrompt || isPaused) return;
     const result = gazeEngineRef.current.recordParticipantResponse();
     if (result.outcome === 'correct_hit') {
       showCptToast(`Double Pulse Recorded (${result.reactionMs} ms)`, 'hit');
     } else if (result.outcome === 'false_alarm') {
-      showCptToast('Single Pulse / No Double-Pulse Lure', 'lure');
+      showCptToast('Single Pulse Lure', 'lure');
     } else {
       showCptToast('Already recorded for this pulse', 'neutral');
     }
@@ -240,10 +347,15 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && currentStageId === 4 && !isPreStagePrompt && !isPaused) {
+      if (
+        e.code === 'Space' &&
+        currentStageId === 4 &&
+        !isPreStagePrompt &&
+        !isPaused
+      ) {
         if (e.repeat) return;
         e.preventDefault();
-        if (trackingMode === 'interactive_cursor') {
+        if (trackingMode !== 'investor_demo_synthetic') {
           triggerCPTResponse();
         }
       }
@@ -257,6 +369,7 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
     setIsPaused(nextPaused);
     setFocusLostNotice(false);
     gazeEngineRef.current.setPaused(nextPaused);
+    xrSoundEngine.speakGuidance(nextPaused ? 'Simulation paused.' : 'Resuming stage.');
     if (!nextPaused) {
       lastTickRef.current = performance.now();
     }
@@ -277,21 +390,82 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
       gazeDeviations: 0,
       avgRefocusMs: 0,
       elapsedValidMs: 0,
-      stageFixationPct: 100
+      stageFixationPct: 100,
     });
+    xrSoundEngine.speakGuidance(
+      'Session restarted. Look at the central amber light and start Stage 1 when ready.'
+    );
   };
 
-  const handleSwitchMode = (nextMode: TrackingMode) => {
+  const handleSwitchTrackingMode = (nextMode: TrackingMode) => {
     setTrackingMode(nextMode);
     setPlaybackSpeed(nextMode === 'investor_demo_synthetic' ? 2 : 1);
     gazeEngineRef.current.setTrackingMode(nextMode, demoProfileId);
   };
 
-  const handleFinishSession = (status: 'completed' | 'partial') => {
-    xrSoundEngine.stopAmbient();
-    const report = gazeEngineRef.current.generateReport(status);
-    onCompleteReport(report);
+  const handleSwitchEnvironment = (nextEnv: XREnvironmentMode) => {
+    setEnvironmentMode(nextEnv);
+    setXrStatusNotice(null);
+    if (nextEnv === '2d_simulation' && trackingMode === 'webxr_headset') {
+      handleSwitchTrackingMode('interactive_cursor');
+    } else if (nextEnv !== '2d_simulation' && trackingMode === 'interactive_cursor') {
+      handleSwitchTrackingMode('webxr_headset');
+    }
   };
+
+  const handleEnterVRClick = async () => {
+    setXrStatusNotice(null);
+    if (onRefreshXR) {
+      await onRefreshXR();
+    }
+    if (environmentMode === '2d_simulation') {
+      setEnvironmentMode('vr_chamber');
+      setTrackingMode('webxr_headset');
+      setTimeout(() => {
+        webxrCanvasRef.current?.enterXR('vr_chamber');
+      }, 60);
+      return;
+    }
+    await webxrCanvasRef.current?.enterXR(environmentMode);
+  };
+
+  const handleFinishSession = useCallback(
+    async (status: 'completed' | 'partial') => {
+      xrSoundEngine.stopAmbient();
+      if (isInHeadsetRef.current) {
+        await webxrCanvasRef.current?.exitXR();
+      }
+      const report = gazeEngineRef.current.generateReport(status, {
+        environmentMode,
+        gazeSensorSource:
+          hadHardwareEyeTrackingRef.current
+            ? 'webxr_eye_tracking'
+            : gazeSensorSource,
+        eyeTrackingActive: hadHardwareEyeTrackingRef.current,
+        inHeadsetSession:
+          isInHeadsetRef.current || activeXRSessionMode !== null,
+        headsetLabel:
+          xrCapabilities.headsetPlatformHint ||
+          (activeXRSessionMode === 'ar'
+            ? 'Mixed-Reality Headset'
+            : activeXRSessionMode === 'vr'
+            ? 'WebXR VR Headset'
+            : undefined),
+        testerLabel: testerLabel?.trim() || undefined,
+        isGuestSession,
+      });
+      onCompleteReport(report);
+    },
+    [
+      activeXRSessionMode,
+      environmentMode,
+      gazeSensorSource,
+      isGuestSession,
+      onCompleteReport,
+      testerLabel,
+      xrCapabilities.headsetPlatformHint,
+    ]
+  );
 
   const remainingMs = Math.max(0, stageDurationMs - stageElapsedMs);
   const gazeLabel =
@@ -306,14 +480,15 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
   return (
     <div className="min-h-screen bg-[#05070B] text-slate-100 flex flex-col select-none">
       {/* Minimal Scientific Top HUD */}
-      <header className="border-b border-slate-800/80 bg-[#0A0D14]/95 backdrop-blur-md px-4 sm:px-6 py-3 z-30">
+      <header className="border-b border-slate-800/80 bg-[#0A0D14] px-4 sm:px-6 py-3 z-30">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Stage Progress Stepper + Status */}
-          <div className="flex items-center gap-4">
+          {/* Left: Exit + 5 Stage Stepper */}
+          <div className="flex items-center gap-3 sm:gap-4">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 xrSoundEngine.stopAmbient();
+                if (isInHeadset) await webxrCanvasRef.current?.exitXR();
                 onExitToLanding();
               }}
               className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors whitespace-nowrap shrink-0"
@@ -325,8 +500,10 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
 
             <div className="h-4 w-px bg-slate-800" />
 
-            {/* 5 Stage Stepper */}
-            <div className="flex items-center gap-1.5" aria-label="Simulation stage progress">
+            <div
+              className="flex items-center gap-1.5"
+              aria-label="Simulation stage progress"
+            >
               {STAGE_DEFINITIONS.map((st) => {
                 const isDone = st.id < currentStageId;
                 const isCurrent = st.id === currentStageId;
@@ -342,27 +519,30 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
                     }`}
                   >
                     <span>0{st.id}</span>
-                    <span className="hidden lg:inline font-sans">{st.shortLabel}</span>
+                    <span className="hidden lg:inline font-sans">
+                      {st.shortLabel}
+                    </span>
                   </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Center / Status Indicator */}
+          {/* Center: Mode Label & Clock */}
           <div className="flex items-center gap-3 text-xs font-mono">
             {currentStageId < 5 && (
               <>
                 <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-slate-900 border border-slate-800">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      isPaused || isPreStagePrompt
-                        ? 'bg-violet-400'
-                        : 'bg-emerald-400 animate-pulse'
-                    }`}
-                  />
-                  <span className="text-[11px] tracking-wider text-slate-300 uppercase">
-                    Simulated Gaze Tracking Active
+                  <span className="text-[11px] tracking-wider text-slate-300 uppercase whitespace-nowrap">
+                    {isInHeadset
+                      ? activeXRSessionMode === 'ar'
+                        ? 'VR Passthrough Active'
+                        : 'VR Headset Active'
+                      : is3DMode
+                      ? environmentMode === 'vr_passthrough'
+                        ? '3D Passthrough Preview'
+                        : '3D Obsidian Chamber'
+                      : '2D Cursor Simulation'}
                   </span>
                 </div>
 
@@ -373,33 +553,76 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
             )}
           </div>
 
-          {/* Right: Controls */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Switch between Interactive & Demo */}
-            <div className="hidden sm:flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+          {/* Right: Environment Switcher, Enter VR, Audio, Voice & Controls */}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {/* Environment Mode Selector */}
+            <div className="hidden md:flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[11px]">
               <button
                 type="button"
-                onClick={() => handleSwitchMode('interactive_cursor')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
-                  trackingMode === 'interactive_cursor'
+                onClick={() => handleSwitchEnvironment('vr_chamber')}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  environmentMode === 'vr_chamber'
                     ? 'bg-amber-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Interactive
+                3D Chamber
               </button>
               <button
                 type="button"
-                onClick={() => handleSwitchMode('investor_demo_synthetic')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
-                  trackingMode === 'investor_demo_synthetic'
+                onClick={() => handleSwitchEnvironment('vr_passthrough')}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  environmentMode === 'vr_passthrough'
                     ? 'bg-cyan-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Demo Mode
+                Passthrough
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchEnvironment('2d_simulation')}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  environmentMode === '2d_simulation'
+                    ? 'bg-slate-700 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                2D
               </button>
             </div>
+
+            {currentStageId < 5 && (
+              <button
+                type="button"
+                onClick={isInHeadset ? () => webxrCanvasRef.current?.exitXR() : handleEnterVRClick}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                title="Launch immersive WebXR headset session"
+              >
+                <Glasses className="w-3.5 h-3.5" />
+                <span>
+                  {isInHeadset
+                    ? 'Exit Headset'
+                    : environmentMode === 'vr_passthrough'
+                    ? 'Enter Mixed Reality'
+                    : 'Enter VR Headset'}
+                </span>
+              </button>
+            )}
+
+            {is3DMode && currentStageId < 5 && (
+              <button
+                type="button"
+                onClick={() => {
+                  webxrCanvasRef.current?.recenterRig();
+                  xrSoundEngine.speakGuidance('View recentered.');
+                }}
+                className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition-colors"
+                title="Recenter Amber Core ahead of current view"
+              >
+                <Compass className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             {currentStageId < 5 && !isPreStagePrompt && (
               <button
@@ -407,7 +630,11 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
                 onClick={handleTogglePause}
                 className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
-                {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                {isPaused ? (
+                  <Play className="w-3.5 h-3.5" />
+                ) : (
+                  <Pause className="w-3.5 h-3.5" />
+                )}
                 <span>{isPaused ? 'Resume' : 'Pause'}</span>
               </button>
             )}
@@ -442,41 +669,62 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
                   ? 'bg-slate-800 border-amber-500/40 text-amber-300'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
               }`}
-              title={soundEnabled ? 'Mute sound' : 'Unmute optional sound'}
+              title={soundEnabled ? 'Mute sound' : 'Enable spatial sound'}
             >
-              {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleVoiceGuidance}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                voiceGuidanceEnabled
+                  ? 'bg-slate-800 border-cyan-500/40 text-cyan-300'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+              title="Toggle spoken VR stage cues"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {voiceGuidanceEnabled ? 'Voice On' : 'Voice Off'}
+              </span>
             </button>
           </div>
         </div>
 
-        {/* Investor Demo Mode Explicit Banner + Live Updating Telemetry */}
+        {/* Investor Demo Mode Controls */}
         {trackingMode === 'investor_demo_synthetic' && currentStageId < 5 && (
           <div className="max-w-7xl mx-auto mt-2.5 pt-2.5 border-t border-cyan-500/20 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="px-2.5 py-1 rounded-md bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-[11px] font-medium flex items-center gap-1.5">
+              <span className="text-cyan-300 font-mono text-[11px] font-medium flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3" />
-                Investor Demo Mode — Synthetic Data
+                Investor Demo Mode · Synthetic Data
               </span>
 
               <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5">
-                {(Object.keys(INVESTOR_DEMO_PROFILES) as DemoProfileId[]).map((pid) => (
-                  <button
-                    key={pid}
-                    type="button"
-                    onClick={() => setDemoProfileId(pid)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-                      demoProfileId === pid
-                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/40'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {INVESTOR_DEMO_PROFILES[pid].shortTitle}
-                  </button>
-                ))}
+                {(Object.keys(INVESTOR_DEMO_PROFILES) as DemoProfileId[]).map(
+                  (pid) => (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => setDemoProfileId(pid)}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        demoProfileId === pid
+                          ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/40'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {INVESTOR_DEMO_PROFILES[pid].shortTitle}
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
-            {/* Live Synthetic Telemetry Readout */}
             <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-slate-300">
               <span>
                 Fixation:{' '}
@@ -493,11 +741,12 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
               <span>
                 Avg Refocus:{' '}
                 <strong className="text-slate-100 tabular-nums">
-                  {liveTelemetry.avgRefocusMs > 0 ? `${liveTelemetry.avgRefocusMs} ms` : '—'}
+                  {liveTelemetry.avgRefocusMs > 0
+                    ? `${liveTelemetry.avgRefocusMs} ms`
+                    : '—'}
                 </strong>
               </span>
 
-              {/* Speed & Skip Controls for Smooth Presentations */}
               <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-md p-0.5">
                 {[1, 2, 3].map((spd) => (
                   <button
@@ -518,10 +767,32 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
               <button
                 type="button"
                 onClick={advanceToNextStage}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-300 font-sans text-[11px] font-medium flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-300 font-sans text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap"
               >
                 <span>Skip Stage</span>
                 <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {xrStatusNotice && (
+          <div className="max-w-7xl mx-auto mt-2.5 rounded-lg border border-amber-500/30 bg-[#121622] px-3.5 py-2 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-3">
+            <span>{xrStatusNotice}</span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleEnterVRClick}
+                className="text-amber-300 hover:text-amber-200 font-medium text-[11px] whitespace-nowrap"
+              >
+                Check Headset Again
+              </button>
+              <button
+                type="button"
+                onClick={() => setXrStatusNotice(null)}
+                className="text-slate-400 hover:text-white text-[11px] whitespace-nowrap"
+              >
+                Dismiss
               </button>
             </div>
           </div>
@@ -531,39 +802,91 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
       {/* Main Spatial Simulation Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-4 relative">
         <div className="relative flex-1 min-h-[480px] sm:min-h-[540px] flex">
-          {/* Render Canvas for Stages 1-4 */}
-          {currentStageId < 5 && (
-            <SimulationCanvas
-              stageId={currentStageId}
-              isStageRunning={!isPreStagePrompt}
-              isPaused={isPaused}
-              stageElapsedMs={stageElapsedMs}
-              stageDurationMs={stageDurationMs}
-              trackingMode={trackingMode}
-              demoProfileId={demoProfileId}
-              reducedMotion={reducedMotion}
-              playbackSpeed={playbackSpeed}
-              gazeEngine={gazeEngineRef.current}
-              onGazeStateChange={setGazeState}
-              onSyntheticCPTResponse={(outcome, rt) => {
-                if (outcome === 'correct_hit') {
-                  showCptToast(`Synthetic Response: Hit (${rt} ms)`, 'hit');
-                } else {
-                  showCptToast('Synthetic Response: False Alarm Lure', 'lure');
+          {currentStageId < 5 &&
+            (is3DMode ? (
+              <WebXRSimulationCanvas
+                ref={webxrCanvasRef}
+                stageId={currentStageId}
+                isStageRunning={!isPreStagePrompt}
+                isPaused={isPaused}
+                stageElapsedMs={stageElapsedMs}
+                stageDurationMs={stageDurationMs}
+                trackingMode={trackingMode}
+                environmentMode={environmentMode}
+                demoProfileId={demoProfileId}
+                reducedMotion={reducedMotion}
+                playbackSpeed={playbackSpeed}
+                liveTelemetry={liveTelemetry}
+                cptFeedback={cptFeedback}
+                gazeEngine={gazeEngineRef.current}
+                onGazeStateChange={setGazeState}
+                onGazeSensorChange={(src) => {
+                  setGazeSensorSource(src);
+                  if (src === 'webxr_eye_tracking') {
+                    hadHardwareEyeTrackingRef.current = true;
+                  }
+                }}
+                onSyntheticCPTResponse={(outcome, rt) => {
+                  if (outcome === 'correct_hit') {
+                    showCptToast(`Synthetic Response: Hit (${rt} ms)`, 'hit');
+                  } else {
+                    showCptToast('Synthetic Response: False Alarm Lure', 'lure');
+                  }
+                }}
+                onBeginStageFromVR={beginCurrentStage}
+                onTriggerCPTFromVR={triggerCPTResponse}
+                onFinishStage5FromVR={() => handleFinishSession('completed')}
+                onXRSessionChange={(presenting, mode) => {
+                  setIsInHeadset(presenting);
+                  setActiveXRSessionMode(mode);
+                  if (presenting) {
+                    setTrackingMode('webxr_headset');
+                    gazeEngineRef.current.setTrackingMode('webxr_headset');
+                    xrSoundEngine.speakGuidance(
+                      mode === 'ar'
+                        ? 'Mixed reality session connected. Look ahead at the amber orb and pull your trigger or pinch when ready.'
+                        : 'VR headset connected. Look ahead at the amber orb and pull your trigger or pinch when ready.'
+                    );
+                  }
+                }}
+                onXRError={(msg) => setXrStatusNotice(msg)}
+              />
+            ) : (
+              <SimulationCanvas
+                stageId={currentStageId}
+                isStageRunning={!isPreStagePrompt}
+                isPaused={isPaused}
+                stageElapsedMs={stageElapsedMs}
+                stageDurationMs={stageDurationMs}
+                trackingMode={
+                  trackingMode === 'webxr_headset'
+                    ? 'interactive_cursor'
+                    : trackingMode
                 }
-              }}
-            />
-          )}
+                demoProfileId={demoProfileId}
+                reducedMotion={reducedMotion}
+                playbackSpeed={playbackSpeed}
+                gazeEngine={gazeEngineRef.current}
+                onGazeStateChange={setGazeState}
+                onSyntheticCPTResponse={(outcome, rt) => {
+                  if (outcome === 'correct_hit') {
+                    showCptToast(`Synthetic Response: Hit (${rt} ms)`, 'hit');
+                  } else {
+                    showCptToast('Synthetic Response: False Alarm Lure', 'lure');
+                  }
+                }}
+              />
+            ))}
 
-          {/* Bottom Spatial Footer HUD during active Stage */}
+          {/* Bottom Spatial Footer HUD during active Stage (no backdrop-blur over WebGL) */}
           {currentStageId < 5 && !isPreStagePrompt && (
             <div className="pointer-events-none absolute bottom-4 inset-x-4 flex flex-wrap items-end justify-between gap-3 z-10">
-              <div className="px-3.5 py-2 rounded-xl bg-[#0B0E17]/85 border border-slate-800/90 backdrop-blur-md text-xs flex items-center gap-3">
+              <div className="px-3.5 py-2 rounded-xl bg-[#0B0E17]/95 border border-slate-800 text-xs flex items-center gap-3">
                 <Eye className="w-3.5 h-3.5 text-amber-400" />
                 <span className="font-mono text-slate-300">
                   {stageDef.code} · {stageDef.title}
                 </span>
-                <span className="text-slate-600">|</span>
+                <span className="text-slate-600">·</span>
                 <span
                   className={`font-mono text-[11px] ${
                     gazeState === 'target'
@@ -575,32 +898,45 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
                 >
                   {gazeLabel}
                 </span>
+                {is3DMode && (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {gazeSensorSource === 'webxr_eye_tracking'
+                        ? 'Ocular Eye-Tracking'
+                        : gazeSensorSource === 'webxr_head_pose'
+                        ? '6DoF Head-Pose Gaze'
+                        : gazeSensorSource === 'synthetic_demo'
+                        ? 'Synthetic Demo Gaze'
+                        : '3D Pointer Preview'}
+                    </span>
+                  </>
+                )}
               </div>
 
-              {/* Stage 4 Interactive Response Control Button + Toast */}
               {currentStageId === 4 && (
                 <div className="pointer-events-auto flex items-center gap-3">
                   {cptFeedback && (
                     <div
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono border backdrop-blur-md ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono border ${
                         cptFeedback.tone === 'hit'
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300'
                           : cptFeedback.tone === 'lure'
-                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                          : 'bg-slate-800/90 border-slate-700 text-slate-300'
+                          ? 'bg-amber-950/90 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-900 border-slate-700 text-slate-300'
                       }`}
                     >
                       {cptFeedback.text}
                     </div>
                   )}
 
-                  {trackingMode === 'interactive_cursor' && (
+                  {trackingMode !== 'investor_demo_synthetic' && (
                     <button
                       type="button"
                       onClick={triggerCPTResponse}
-                      className="px-4 py-2 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-slate-950 font-semibold text-xs shadow-lg transition-all active:scale-95"
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs shadow-lg transition-all active:scale-95 whitespace-nowrap"
                     >
-                      Double Pulse Detected [SPACEBAR]
+                      Double Pulse Detected [SPACEBAR / PINCH]
                     </button>
                   )}
                 </div>
@@ -610,7 +946,7 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
 
           {/* Pre-Stage Concise Instruction Overlay */}
           {currentStageId < 5 && isPreStagePrompt && (
-            <div className="absolute inset-0 bg-[#05070B]/80 backdrop-blur-sm rounded-2xl flex items-center justify-center p-6 z-20">
+            <div className="absolute inset-0 bg-[#05070B]/88 rounded-2xl flex items-center justify-center p-6 z-20">
               <div className="max-w-lg w-full bg-[#0C1018] border border-slate-800 rounded-2xl p-8 text-center space-y-6 shadow-2xl">
                 <div className="text-xs font-mono text-amber-400 uppercase tracking-widest">
                   {stageDef.code} · {stageDef.title} ({stageDef.durationSeconds}s)
@@ -626,34 +962,51 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
                           : 'text-sm text-slate-300'
                       } leading-relaxed`}
                     >
-                      {line}
+                      {is3DMode
+                        ? line.replace('SPACEBAR', 'SPACEBAR / TRIGGER / PINCH')
+                        : line}
                     </p>
                   ))}
                 </div>
 
-                <div className="pt-2 flex flex-col items-center gap-3">
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={beginCurrentStage}
-                    className="px-8 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-all flex items-center gap-2 shadow-lg shadow-amber-500/15"
+                    className="px-7 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-all flex items-center gap-2 shadow-lg shadow-amber-500/15 whitespace-nowrap"
                   >
                     <Play className="w-4 h-4 fill-current" />
-                    <span>START</span>
+                    <span>Start Stage</span>
                   </button>
 
-                  {trackingMode === 'investor_demo_synthetic' && (
-                    <span className="text-[11px] font-mono text-cyan-400">
-                      Investor Demo auto-starting stage...
-                    </span>
+                  {is3DMode && !isInHeadset && (
+                    <button
+                      type="button"
+                      onClick={handleEnterVRClick}
+                      className="px-5 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 font-medium text-sm transition-colors flex items-center gap-2 whitespace-nowrap"
+                    >
+                      <Glasses className="w-4 h-4 text-cyan-400" />
+                      <span>
+                        {environmentMode === 'vr_passthrough'
+                          ? 'Enter Passthrough VR'
+                          : 'Enter VR Headset'}
+                      </span>
+                    </button>
                   )}
                 </div>
+
+                {trackingMode === 'investor_demo_synthetic' && (
+                  <span className="block text-[11px] font-mono text-cyan-400">
+                    Investor Demo auto-starting stage...
+                  </span>
+                )}
               </div>
             </div>
           )}
 
           {/* Paused / Focus-Loss Protection Overlay */}
           {currentStageId < 5 && !isPreStagePrompt && isPaused && (
-            <div className="absolute inset-0 bg-[#05070B]/85 backdrop-blur-md rounded-2xl flex items-center justify-center p-6 z-20">
+            <div className="absolute inset-0 bg-[#05070B]/90 rounded-2xl flex items-center justify-center p-6 z-20">
               <div className="max-w-md w-full bg-[#0C1018] border border-slate-800 rounded-2xl p-7 text-center space-y-5 shadow-2xl">
                 <div className="w-10 h-10 rounded-full bg-violet-500/15 border border-violet-500/30 flex items-center justify-center mx-auto text-violet-400">
                   {focusLostNotice ? (
@@ -665,7 +1018,9 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
 
                 <div className="space-y-2">
                   <h2 className="text-lg font-semibold text-white">
-                    {focusLostNotice ? 'Window Focus Paused' : 'Simulation Paused'}
+                    {focusLostNotice
+                      ? 'Window Focus Paused'
+                      : 'Simulation Paused'}
                   </h2>
                   <p className="text-xs text-slate-400 leading-relaxed">
                     {focusLostNotice
@@ -691,8 +1046,9 @@ export const SimulationStageManager: React.FC<SimulationStageManagerProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       xrSoundEngine.stopAmbient();
+                      if (isInHeadset) await webxrCanvasRef.current?.exitXR();
                       onExitToLanding();
                     }}
                     className="w-full py-2 text-xs text-slate-400 hover:text-white transition-colors"

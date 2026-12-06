@@ -18,6 +18,8 @@ import { PerformanceCharts } from './PerformanceCharts';
 
 interface CognitiveResultsDashboardProps {
   report: CognitivePerformanceReport;
+  isSignedIn?: boolean;
+  onSignInToSync?: () => Promise<void>;
   onRetakeInteractive: () => void;
   onRunDemoProfile: (profileId: DemoProfileId) => void;
   onBackToXRLanding: () => void;
@@ -33,11 +35,15 @@ const formatDuration = (ms: number): string => {
 
 export const CognitiveResultsDashboard: React.FC<CognitiveResultsDashboardProps> = ({
   report,
+  isSignedIn,
+  onSignInToSync,
   onRetakeInteractive,
   onRunDemoProfile,
   onBackToXRLanding,
   onReturnToNeuralPlan
 }) => {
+  const [isSyncingSignIn, setIsSyncingSignIn] = React.useState(false);
+
   const handleExportJSON = () => {
     const jsonString = JSON.stringify(report, null, 2);
     const blob = new Blob([jsonString], { type: 'application/json' });
@@ -56,6 +62,21 @@ export const CognitiveResultsDashboard: React.FC<CognitiveResultsDashboardProps>
   };
 
   const isDemo = report.trackingMode === 'investor_demo_synthetic';
+  const envLabel =
+    report.environmentMode === 'vr_passthrough'
+      ? 'Mixed-Reality Passthrough'
+      : report.environmentMode === 'vr_chamber'
+      ? '3D Obsidian Chamber'
+      : '2D Spatial Canvas';
+  const trackingLabel = isDemo
+    ? 'Simulated Demo (Synthetic)'
+    : report.trackingMode === 'webxr_headset'
+    ? report.eyeTrackingActive || report.gazeSensorSource === 'webxr_eye_tracking'
+      ? `WebXR Ocular Eye-Tracking (${report.headsetLabel || 'Headset'})`
+      : report.inHeadsetSession
+      ? `WebXR 6DoF Head-Pose Gaze (${report.headsetLabel || 'Headset'})`
+      : '3D Spatial Browser Preview (Pointer)'
+    : 'Simulated Gaze (Cursor)';
 
   return (
     <div className="min-h-screen bg-[#07090E] text-slate-100 pb-16">
@@ -121,6 +142,30 @@ export const CognitiveResultsDashboard: React.FC<CognitiveResultsDashboardProps>
           </p>
         </div>
 
+        {/* Guest Session Sign-In Prompt */}
+        {!isSignedIn && onSignInToSync && (
+          <div className="rounded-xl border border-slate-800 bg-[#0D111A] p-4 flex flex-wrap items-center justify-between gap-4 print:hidden">
+            <div className="text-xs text-slate-300">
+              Completed in <strong className="text-white">Instant Guest Mode</strong>. Export your JSON/PDF report anytime, or sign in with Google to save this run to your NeuralPlan streak.
+            </div>
+            <button
+              type="button"
+              disabled={isSyncingSignIn}
+              onClick={async () => {
+                setIsSyncingSignIn(true);
+                try {
+                  await onSignInToSync();
+                } finally {
+                  setIsSyncingSignIn(false);
+                }
+              }}
+              className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              {isSyncingSignIn ? 'Signing in...' : 'Sign in with Google to Save Streak'}
+            </button>
+          </div>
+        )}
+
         {/* Investor Demo Mode Callout + Quick Profile Switcher */}
         {isDemo && (
           <div className="rounded-xl border border-cyan-500/40 bg-[#0D1624] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 print:border-slate-700">
@@ -156,8 +201,16 @@ export const CognitiveResultsDashboard: React.FC<CognitiveResultsDashboardProps>
         <section className="rounded-2xl border border-slate-800 bg-[#0B0E17] p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
-              <div className="text-xs font-mono text-amber-400">
-                Cognitive Performance Summary · {report.sessionId}
+              <div className="text-xs font-mono text-amber-400 flex flex-wrap items-center gap-2">
+                <span>Cognitive Performance Summary</span>
+                <span aria-hidden="true">·</span>
+                <span>{report.sessionId}</span>
+                {report.testerLabel && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-cyan-300">Tester: {report.testerLabel}</span>
+                  </>
+                )}
               </div>
               <h1 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
                 Attention &amp; Gaze Analytics Report
@@ -182,9 +235,9 @@ export const CognitiveResultsDashboard: React.FC<CognitiveResultsDashboardProps>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-800/80 text-xs">
             <div>
-              <div className="text-slate-500 mb-1">Tracking Mode</div>
+              <div className="text-slate-500 mb-1">Environment &amp; Tracking</div>
               <div className="font-mono text-slate-200">
-                {isDemo ? 'Simulated Demo (Synthetic)' : 'Simulated Gaze (Cursor)'}
+                {envLabel} · {trackingLabel}
               </div>
             </div>
             <div>

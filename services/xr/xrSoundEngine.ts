@@ -1,12 +1,14 @@
-// Optional, Muted-by-Default Web Audio API Synthesizer for NeuralPlan XR
+// Optional, Muted-by-Default Web Audio API & Spatial Cue Synthesizer for NeuralPlan XR
 
 class XRSoundEngine {
   private ctx: AudioContext | null = null;
-  private enabled: boolean = false; // Strictly muted by default per specification
+  private enabled: boolean = false; // Ambient synth cues muted by default
+  private voiceEnabled: boolean = true; // Spoken VR guidance enabled by default
   private masterGain: GainNode | null = null;
   private ambientOscs: OscillatorNode[] = [];
   private ambientGain: GainNode | null = null;
   private isAmbientRunning: boolean = false;
+  private lastPeripheralCueMs: number = 0;
 
   private ensureContext() {
     if (!this.ctx && typeof window !== 'undefined') {
@@ -29,6 +31,31 @@ class XRSoundEngine {
     return this.enabled;
   }
 
+  public isVoiceEnabled(): boolean {
+    return this.voiceEnabled;
+  }
+
+  public setVoiceEnabled(next: boolean) {
+    this.voiceEnabled = next;
+    if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public stopSpeaking() {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   public setEnabled(next: boolean) {
     this.enabled = next;
     if (next) {
@@ -39,6 +66,39 @@ class XRSoundEngine {
     }
     if (!next) {
       this.stopAmbient();
+    }
+  }
+
+  private pickPreferredVoice(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || voices.length === 0) return null;
+      return (
+        voices.find((v) => v.lang.startsWith('en') && /natural|samantha|daniel|google|serena/i.test(v.name)) ||
+        voices.find((v) => v.lang.startsWith('en')) ||
+        voices[0]
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  public speakGuidance(text: string, options?: { force?: boolean }) {
+    if (!this.voiceEnabled && !options?.force) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = this.pickPreferredVoice();
+      if (voice) utterance.voice = voice;
+      utterance.lang = voice?.lang || 'en-US';
+      utterance.rate = 0.94;
+      utterance.pitch = 0.98;
+      utterance.volume = 0.82;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // Ignore speech synthesis errors on restricted browsers
     }
   }
 
@@ -83,6 +143,43 @@ class XRSoundEngine {
         }
       });
     }, 800);
+  }
+
+  /**
+   * Subtle 3D spatialized peripheral cue (-1 left .. +1 right) for WebXR distractors
+   */
+  public playPeripheralSpatialCue(panNormalized: number, frequencyHz: number = 660) {
+    if (!this.enabled) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastPeripheralCueMs < 2400) return;
+    this.lastPeripheralCueMs = nowMs;
+
+    this.ensureContext();
+    if (!this.ctx || !this.masterGain) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(frequencyHz, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panNormalized)), now);
+      osc.connect(gain);
+      gain.connect(panner);
+      panner.connect(this.masterGain);
+    } else {
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+    }
+
+    osc.start(now);
+    osc.stop(now + 0.45);
   }
 
   /**

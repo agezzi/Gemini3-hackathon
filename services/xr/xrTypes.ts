@@ -2,7 +2,27 @@
 
 export type XRViewMode = 'landing' | 'simulation' | 'results';
 
-export type TrackingMode = 'interactive_cursor' | 'investor_demo_synthetic';
+export type XREnvironmentMode = '2d_simulation' | 'vr_chamber' | 'vr_passthrough';
+
+export type TrackingMode =
+  | 'interactive_cursor'
+  | 'webxr_headset'
+  | 'investor_demo_synthetic';
+
+export type GazeSensorSource =
+  | 'webxr_eye_tracking'
+  | 'webxr_head_pose'
+  | 'browser_pointer'
+  | 'synthetic_demo';
+
+export interface WebXRCapabilities {
+  checked: boolean;
+  hasNavigatorXR: boolean;
+  supportsImmersiveVR: boolean;
+  supportsImmersiveAR: boolean;
+  likelyHeadsetBrowser: boolean;
+  headsetPlatformHint: string | null;
+}
 
 export type DemoProfileId = 'profile_a' | 'profile_b' | 'profile_c';
 
@@ -83,6 +103,13 @@ export interface CognitivePerformanceReport {
   sessionId: string;
   completedAt: string;
   trackingMode: TrackingMode;
+  gazeSensorSource?: GazeSensorSource;
+  eyeTrackingActive?: boolean;
+  environmentMode?: XREnvironmentMode;
+  inHeadsetSession?: boolean;
+  headsetLabel?: string;
+  testerLabel?: string;
+  isGuestSession?: boolean;
   demoProfileId?: DemoProfileId;
   demoProfileLabel?: string;
   completionStatus: 'completed' | 'partial';

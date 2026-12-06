@@ -3,6 +3,7 @@ import {
   DemoProfileId,
   DeviationEvent,
   DistractionEvent,
+  GazeSensorSource,
   GazeStateType,
   LiveTelemetrySnapshot,
   PulseTrialEvent,
@@ -381,7 +382,18 @@ export class GazeTrackingEngine {
   /**
    * Generates the full analytical Cognitive Performance Report.
    */
-  public generateReport(completionStatus: 'completed' | 'partial'): CognitivePerformanceReport {
+  public generateReport(
+    completionStatus: 'completed' | 'partial',
+    metadata?: {
+      environmentMode?: CognitivePerformanceReport['environmentMode'];
+      gazeSensorSource?: GazeSensorSource;
+      eyeTrackingActive?: boolean;
+      inHeadsetSession?: boolean;
+      headsetLabel?: string;
+      testerLabel?: string;
+      isGuestSession?: boolean;
+    }
+  ): CognitivePerformanceReport {
     // Close active open segment & events cleanly
     this.closeCurrentSegment(this.sessionElapsedMs);
     this.closeOpenEventsOnPauseOrStageEnd(this.sessionElapsedMs);
@@ -588,6 +600,13 @@ export class GazeTrackingEngine {
       sessionId: `xr_${Date.now()}`,
       completedAt: new Date().toISOString(),
       trackingMode: this.trackingMode,
+      gazeSensorSource: metadata?.gazeSensorSource,
+      eyeTrackingActive: metadata?.eyeTrackingActive,
+      environmentMode: metadata?.environmentMode,
+      inHeadsetSession: metadata?.inHeadsetSession,
+      headsetLabel: metadata?.headsetLabel,
+      testerLabel: metadata?.testerLabel,
+      isGuestSession: metadata?.isGuestSession,
       demoProfileId: this.demoProfileId,
       demoProfileLabel: this.demoProfileId
         ? INVESTOR_DEMO_PROFILES[this.demoProfileId].name
@@ -638,6 +657,12 @@ function buildObservations(r: CognitivePerformanceReport): string[] {
   const subject =
     r.trackingMode === 'investor_demo_synthetic'
       ? `In this synthetic demonstration (${r.demoProfileLabel || 'Demo Profile'}), simulated gaze`
+      : r.trackingMode === 'webxr_headset'
+      ? r.eyeTrackingActive || r.gazeSensorSource === 'webxr_eye_tracking'
+        ? `During this live WebXR session (${r.headsetLabel || 'VR Headset'}), hardware ocular eye-tracking gaze`
+        : r.inHeadsetSession
+        ? `During this live WebXR headset session (${r.headsetLabel || 'VR Headset'}), 6DoF head-pose gaze`
+        : 'During this 3D spatial preview session, viewport pointer orientation'
       : 'During this session, simulated cursor gaze';
 
   if (s1 && s1.validObservationMs > 0) {

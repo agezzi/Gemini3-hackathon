@@ -59,6 +59,7 @@ import { AnalysisSkeleton } from './components/AnalysisSkeleton';
 import { ZenMode } from './components/ZenMode';
 import { NeuralPlanXRPortal } from './components/xr/NeuralPlanXRPortal';
 import { VrHeadsetIcon } from './components/xr/VrHeadsetIcon';
+import { parseXRLaunchParams } from './services/xr/webxrCapabilities';
 import { ThemeMode, ThemeToggle } from './components/ThemeToggle';
 import { GmailDigestModal } from './components/GmailDigestModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
@@ -261,8 +262,9 @@ const App: React.FC = () => {
       return 'light';
     }
   });
+  const xrLaunchParams = parseXRLaunchParams();
   const [showSplash, setShowSplash] = useState<boolean>(
-    () => !isDirectAdminUrl() && !hasPendingAuthRedirect()
+    () => !isDirectAdminUrl() && !hasPendingAuthRedirect() && !xrLaunchParams.launchXRDirectly
   );
   const [isSyncing, setIsSyncing] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -276,7 +278,7 @@ const App: React.FC = () => {
   const [authLoading, setAuthLoading] = useState(true);
   const [isRediagnosing, setIsRediagnosing] = useState(false);
   const [showZenMode, setShowZenMode] = useState(false);
-  const [showXRMode, setShowXRMode] = useState(false);
+  const [showXRMode, setShowXRMode] = useState<boolean>(() => xrLaunchParams.launchXRDirectly);
   const [showGmailDigest, setShowGmailDigest] = useState(false);
   const [dismissedDigestBannerDate, setDismissedDigestBannerDate] = useState<string | null>(null);
   const [showGuidedTour, setShowGuidedTour] = useState(false);
@@ -1199,6 +1201,21 @@ const App: React.FC = () => {
       />
     );
   }
+  if (showXRMode) {
+    return (
+      <NeuralPlanXRPortal
+        initialEnvMode={xrLaunchParams.preferredEnv}
+        isSignedIn={!!authUser}
+        userDisplayName={authUser?.displayName || state.stats.displayName}
+        onSignInToSync={async () => {
+          await handleGoogleSignIn(false);
+        }}
+        onClosePortal={() => setShowXRMode(false)}
+        onSessionComplete={() => recordMeaningfulActivity('XR Simulation')}
+      />
+    );
+  }
+
   if (state.isOnboarding) {
     return (
       <Onboarding 
@@ -1207,15 +1224,6 @@ const App: React.FC = () => {
         onCancel={state.stats.hasCompletedOnboarding ? handleCancelRediagnose : undefined}
         theme={theme}
         onChangeTheme={setTheme}
-      />
-    );
-  }
-
-  if (showXRMode) {
-    return (
-      <NeuralPlanXRPortal
-        onClosePortal={() => setShowXRMode(false)}
-        onSessionComplete={() => recordMeaningfulActivity('XR Simulation')}
       />
     );
   }
